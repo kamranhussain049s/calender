@@ -1,0 +1,99 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="robots" content="noindex">
+<title>Calendar Admin</title>
+<link href="https://fonts.googleapis.com/css2?family=Fredoka:wght@500;600&family=Inter:wght@400;500;600&display=swap" rel="stylesheet">
+<script src="https://cdnjs.cloudflare.com/ajax/libs/xlsx/0.18.5/xlsx.full.min.js"></script>
+<style>
+:root{--bg:#f4f1f8;--card:#fffdfc;--ink:#1f2557;--mute:#6b6f8f;--gold:#d09a1e;--line:#e6dfd3;--dot:#e0415f;--field:#fff}
+@media (prefers-color-scheme:dark){:root{--bg:#1a1c2e;--card:#23253d;--field:#2d3050;--ink:#eceefc;--mute:#a4a8c8;--line:#3b3f63;--gold:#f0bd4c}}
+*{box-sizing:border-box}body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.45 Inter,system-ui,sans-serif;padding:16px}
+.w{max-width:760px;margin:0 auto}h1{font:600 32px Fredoka,ui-rounded,sans-serif;margin:0 0 4px}h2{font:600 20px Fredoka,ui-rounded,sans-serif;margin:0 0 8px}
+.card{background:var(--card);border:3px dotted var(--gold);border-radius:20px;padding:14px;margin-top:14px}.s{color:var(--mute);font-size:14px;margin:4px 0}
+input,select,textarea{width:100%;font:inherit;color:var(--ink);background:var(--field);border:1px solid var(--line);border-radius:10px;padding:9px}textarea{min-height:70px;margin-top:6px}
+.g{display:grid;grid-template-columns:1fr 1fr;gap:6px;margin-top:6px}@media(max-width:520px){.g{grid-template-columns:1fr}}
+.btn{border:0;border-radius:20px;padding:9px 16px;cursor:pointer;font-weight:600;background:var(--ink);color:var(--bg);margin:8px 8px 0 0}
+.btn.o{background:none;color:var(--ink);border:2px dotted var(--gold)}.btn.x{background:none;color:var(--dot);border:2px dotted var(--dot);padding:3px 10px;font-size:13px;margin:0}
+.li{display:flex;justify-content:space-between;gap:8px;align-items:center;border-top:1px solid var(--line);padding:6px 0;font-size:14px}
+.bar{position:sticky;bottom:8px;margin-top:14px;background:var(--card);border:3px solid var(--ink);border-radius:20px;padding:10px 14px}
+.msg{font-size:14px;min-height:20px}label{font-weight:500;font-size:14px;display:block;margin-top:8px}
+</style>
+</head>
+<body><div class="w">
+<h1>Calendar Admin</h1><p class="s">Change notices and students here, then press “Download data.js” below and upload that file to GitHub. This page does not publish anything by itself.</p>
+<div class="card"><p class="s" id="src">Loading…</p>
+<input type="file" id="of" accept=".js,.json,.txt" hidden><button class="btn o" id="open">Open data.js from my computer</button>
+<p class="s">Students: <b id="sc">0</b> · Notices: <b id="nc">0</b></p></div>
+
+<div class="card"><h2>Add notice</h2>
+<div class="g"><input type="date" id="n_d" aria-label="Date"><select id="n_t"><option>Notice</option><option>Fee</option><option>Holiday</option><option>Exam</option><option>Event</option></select>
+<input type="text" id="n_ti" placeholder="Title" maxlength="90"><select id="n_c" aria-label="Class"></select>
+<input type="text" id="n_s" placeholder="Student ID (empty = everyone in the class)" inputmode="numeric"></div>
+<textarea id="n_m" placeholder="Message"></textarea><button class="btn" id="n_add">Add notice</button><div class="msg" id="n_msg"></div>
+<label for="nf">Search notices</label><input type="text" id="nf" placeholder="Type to filter"><div id="nl"></div></div>
+
+<div class="card"><h2>Students</h2>
+<div class="g"><input type="text" id="a_id" placeholder="ID" inputmode="numeric"><input type="text" id="a_c" placeholder="Class, e.g. Nursery A"><input type="text" id="a_n" placeholder="Student name"><input type="text" id="a_f" placeholder="Parent name"></div>
+<button class="btn" id="a_add">Add or update student</button><button class="btn o" id="a_del">Delete this ID</button><div class="msg" id="a_msg"></div>
+<h2 style="margin-top:14px">Import from Excel</h2><p class="s">Columns: Student ID, Class, Student Name, Parent Name (first row with “ID” in a header is used). If the file also has a “Notices” sheet, notices are imported too. This replaces the current list.</p>
+<label><input type="checkbox" id="clean" checked style="width:auto"> Remove “(S)” and “TWIN” from names</label>
+<input type="file" id="xf" accept=".xlsx,.xls"><div class="msg" id="x_msg"></div></div>
+
+<div class="bar"><button class="btn" id="dl" style="margin:0">Download data.js</button><span class="msg" id="dmsg"></span></div>
+<p class="s">GitHub: repository → Add file → Upload files → drag data.js → Commit changes. The app shows it in 1–10 minutes.</p>
+</div>
+<script>
+let D={stu:{},not:[]},dirty=false;const $=i=>document.getElementById(i);
+const esc=s=>String(s).replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+const pad=n=>String(n).padStart(2,'0'),MN=['jan','feb','mar','apr','may','jun','jul','aug','sep','oct','nov','dec'];
+function dirt(m){dirty=true;$('dmsg').textContent=' Changes not downloaded yet.'}
+function pdate(v){v=String(v||'').trim();let x;if(x=v.match(/^(\d{4})-(\d{1,2})-(\d{1,2})/))return x[1]+'-'+pad(+x[2])+'-'+pad(+x[3]);
+ if(x=v.match(/^(\d{1,2})[-\/ ]([A-Za-z]{3})[a-z]*[-\/ ,]*(\d{4})/)){const i=MN.indexOf(x[2].toLowerCase());if(i>=0)return x[3]+'-'+pad(i+1)+'-'+pad(+x[1])}
+ if(x=v.match(/^(\d{1,2})[\/.-](\d{1,2})[\/.-](\d{4})/))return x[3]+'-'+pad(+x[2])+'-'+pad(+x[1]);return null}
+const nat=(a,b)=>a.localeCompare(b,undefined,{numeric:true});
+function render(){
+ $('sc').textContent=Object.keys(D.stu).length;$('nc').textContent=D.not.length;
+ const cl=[...new Set(Object.values(D.stu).map(s=>s.c).filter(Boolean))].sort(nat),cur=$('n_c').value;
+ $('n_c').innerHTML='<option value="">All classes</option>'+cl.map(c=>'<option>'+esc(c)+'</option>').join('');$('n_c').value=cur;
+ const q=$('nf').value.trim().toLowerCase();
+ $('nl').innerHTML=D.not.map((n,i)=>[n,i]).filter(([n])=>!q||(n.title+n.msg+n.cls+n.date+(n.sid||'')).toLowerCase().includes(q)).sort((a,b)=>a[0].date<b[0].date?1:-1).slice(0,80)
+  .map(([n,i])=>'<div class="li"><span>'+esc(n.date)+' · '+esc(n.cat)+' · <b>'+esc(n.title)+'</b>'+(n.cls?' · '+esc(n.cls):' · All')+(n.sid?' · ID '+esc(n.sid):'')+'</span><button class="btn x" data-i="'+i+'">Delete</button></div>').join('')||'<p class="s">No notices.</p>';
+ $('nl').querySelectorAll('[data-i]').forEach(b=>b.onclick=()=>{if(confirm('Delete this notice?')){D.not.splice(+b.dataset.i,1);dirt();render()}});
+}
+function parse(t){const m=t.match(/window\.SCHOOL\s*=\s*([\s\S]*?);?\s*$/);const o=JSON.parse(m?m[1]:t);D={stu:o.stu||{},not:o.not||[]};render()}
+async function auto(){try{const r=await fetch('data.js?'+Date.now(),{cache:'no-store'});if(!r.ok)throw 0;parse(await r.text());$('src').textContent='Loaded the current data.js from the website.'}
+ catch(e){$('src').textContent='Could not load data.js automatically (normal if you opened this page from your computer). Use the button below to open your data.js.'}}
+$('open').onclick=()=>$('of').click();
+$('of').onchange=async e=>{const f=e.target.files[0];e.target.value='';if(!f)return;try{parse(await f.text());$('src').textContent='Loaded '+f.name+'.'}catch(x){$('src').textContent='That file could not be read.'}};
+$('nf').oninput=render;
+$('n_add').onclick=()=>{const d=$('n_d').value,t=$('n_ti').value.trim(),sid=$('n_s').value.trim(),m=$('n_msg');
+ if(!d||!t){m.textContent='Date and title are required.';return}
+ if(sid&&!D.stu[sid]&&!confirm('ID '+sid+' is not in the student list. Add the notice anyway?'))return;
+ const n={date:d,cat:$('n_t').value,title:t,cls:sid?'':$('n_c').value,msg:$('n_m').value.trim()};if(sid)n.sid=sid;
+ D.not.push(n);['n_ti','n_s','n_m'].forEach(x=>$(x).value='');m.textContent='Added.';dirt();render()};
+$('a_id').oninput=e=>{const s=D.stu[e.target.value.trim()];if(s){$('a_n').value=s.n;$('a_c').value=s.c;$('a_f').value=s.f||''}};
+$('a_add').onclick=()=>{const id=$('a_id').value.trim(),n=$('a_n').value.trim();if(!/^\d+$/.test(id)||!n){$('a_msg').textContent='ID (numbers only) and name are required.';return}
+ D.stu[id]={n,c:$('a_c').value.trim(),f:$('a_f').value.trim()};['a_id','a_c','a_n','a_f'].forEach(x=>$(x).value='');$('a_msg').textContent='Saved '+id+'.';dirt();render()};
+$('a_del').onclick=()=>{const id=$('a_id').value.trim();if(D.stu[id]&&confirm('Delete ID '+id+'?')){delete D.stu[id];$('a_msg').textContent='Deleted.';dirt();render()}};
+$('xf').onchange=async e=>{const f=e.target.files[0];e.target.value='';if(!f)return;const m=$('x_msg');
+ try{const wb=XLSX.read(await f.arrayBuffer(),{type:'array'});let S={},N=[];
+  for(const name of wb.SheetNames){const rows=XLSX.utils.sheet_to_json(wb.Sheets[name],{header:1,defval:'',raw:false});
+   const h=rows.findIndex(r=>r.some(c=>/^(student )?id$/i.test(String(c).trim())));if(h<0)continue;
+   const hd=rows[h].map(c=>String(c).trim().toLowerCase()),ix=re=>hd.findIndex(c=>re.test(c));
+   if(ix(/^title$/)>=0&&ix(/^date$/)>=0){const ci={d:ix(/^date$/),t:ix(/^type$/),ti:ix(/^title$/),m:ix(/^message$/),c:ix(/^class$/),s:ix(/id$/)};
+     for(const r of rows.slice(h+1)){const d=pdate(r[ci.d]),t=String(r[ci.ti]||'').trim();if(!d||!t)continue;const n={date:d,cat:String(r[ci.t]||'Notice').trim()||'Notice',title:t,cls:String(r[ci.c]||'').trim(),msg:String(ci.m>=0?r[ci.m]:'').trim()};const s=String(r[ci.s]||'').trim();if(s)n.sid=s;N.push(n)}continue}
+   const c={i:ix(/id$/),c:ix(/class/),n:ix(/name/),p:ix(/parent|father/)};const nameCol=hd.findIndex((x,k)=>/name/.test(x)&&!/parent|father/.test(x));
+   for(const r of rows.slice(h+1)){const id=String(r[c.i]).trim().replace(/\.0$/,'');if(!/^\d+$/.test(id))continue;let n=String(r[nameCol]||'').trim();if(!n)continue;
+    if($('clean').checked)n=n.replace(/\s*\(S\)|\s*TWIN/g,'');S[id]={n:n.replace(/\s+/g,' ').trim(),c:String(r[c.c]||'').trim(),f:String(c.p>=0?r[c.p]:'').replace(/\s+/g,' ').trim()}}}
+  if(!Object.keys(S).length&&!N.length){m.textContent='Nothing found. Check the column names.';return}
+  if(!confirm('Import '+Object.keys(S).length+' students'+(N.length?' and '+N.length+' notices':'')+'? This replaces the current list'+(N.length?'s':'')+'.'))return;
+  if(Object.keys(S).length)D.stu=S;if(N.length)D.not=N;m.textContent='Imported. Now download data.js.';dirt();render()}catch(x){m.textContent='Could not read the file.'}};
+$('dl').onclick=()=>{const t='window.SCHOOL='+JSON.stringify(D).replace(/</g,'\\u003c')+';\n',a=document.createElement('a');
+ a.href=URL.createObjectURL(new Blob([t],{type:'text/javascript'}));a.download='data.js';document.body.appendChild(a);a.click();a.remove();dirty=false;$('dmsg').textContent=' Downloaded. Now upload data.js to GitHub.'};
+addEventListener('beforeunload',e=>{if(dirty){e.preventDefault();e.returnValue=''}});
+render();auto();
+</script>
+</body></html>
